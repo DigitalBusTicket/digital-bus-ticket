@@ -1,1 +1,4 @@
 id,name,username,password,role,busCode
+U1,Fake Admin,admin,admin123,ADMIN,
+U2,Fake Driver,driver,driver123,DRIVER,B101
+U3,Fake Passenger,passenger,pass123,PASSENGER,

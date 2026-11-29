@@ -1,2 +1,3 @@
 code,plate,origin,destination,fare,capacity
 B101,AA-12345,Addis Ababa,Adama,250.0,30
+B102,12345,Addis Ababa,Bale Robe,750.0,60

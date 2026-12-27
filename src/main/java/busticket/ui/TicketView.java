@@ -6,6 +6,7 @@ import busticket.model.Ticket;
 import busticket.model.Trip;
 import busticket.model.User;
 import busticket.util.QrUtil;
+import busticket.util.TimeFormat;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -18,19 +19,18 @@ import javafx.scene.image.WritableImage;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 
 import javax.imageio.ImageIO;
 import java.io.File;
 import java.io.IOException;
-import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 
-// Boarding-pass style ticket view with QR code and PNG image export.
+// Two-part boarding-pass style ticket view with QR stub and PNG image export.
 public class TicketView extends BorderPane {
-    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
-
     private App app;
     private Ticket ticket;
     private Trip trip;
@@ -60,9 +60,6 @@ public class TicketView extends BorderPane {
         Label passHeader = new Label("INTERCITY BUS BOARDING PASS");
         passHeader.getStyleClass().add("title-label");
 
-        Label refLabel = new Label("Reference: " + ticket.getReference());
-        refLabel.getStyleClass().add("subtitle-label");
-
         GridPane details = new GridPane();
         details.setHgap(18);
         details.setVgap(8);
@@ -72,40 +69,57 @@ public class TicketView extends BorderPane {
         details.add(new Label("Route:"), 0, 1);
         details.add(new Label(trip.getOrigin() + " -> " + trip.getDestination()), 1, 1);
         details.add(new Label("Date:"), 0, 2);
-        details.add(new Label(trip.getDate().toString()), 1, 2);
+        details.add(new Label(TimeFormat.date(trip.getDate())), 1, 2);
         details.add(new Label("Departure:"), 0, 3);
-        details.add(new Label(trip.getDeparture().format(TIME_FMT)), 1, 3);
+        details.add(new Label(TimeFormat.time(trip.getDeparture())), 1, 3);
         details.add(new Label("Expected arrival:"), 0, 4);
-        details.add(new Label(trip.getExpectedArrival().format(TIME_FMT)), 1, 4);
-        details.add(new Label("Seat:"), 0, 5);
-        details.add(new Label(String.valueOf(ticket.getSeatNumber())), 1, 5);
-        details.add(new Label("Bus Plate:"), 0, 6);
-        details.add(new Label(plate), 1, 6);
-        details.add(new Label("Driver:"), 0, 7);
-        details.add(new Label(driverName + " (" + driverPhone + ")"), 1, 7);
-        details.add(new Label("Amount:"), 0, 8);
-        details.add(new Label(String.format(Locale.US, "%.2f", ticket.getAmount())), 1, 8);
-        details.add(new Label("Transaction ID:"), 0, 9);
-        details.add(new Label(ticket.getPaymentTxnId()), 1, 9);
-        details.add(new Label("Status:"), 0, 10);
-        details.add(new Label(ticket.getStatus()), 1, 10);
+        details.add(new Label(TimeFormat.arrival(trip.getExpectedArrival(), trip.isArrivesNextDay())), 1, 4);
+        details.add(new Label("Bus Plate:"), 0, 5);
+        details.add(new Label(plate), 1, 5);
+        details.add(new Label("Driver:"), 0, 6);
+        details.add(new Label(driverName + " (" + driverPhone + ")"), 1, 6);
+        details.add(new Label("Amount:"), 0, 7);
+        details.add(new Label(String.format(Locale.US, "%.2f ETB", ticket.getAmount())), 1, 7);
+        details.add(new Label("Transaction ID:"), 0, 8);
+        details.add(new Label(ticket.getPaymentTxnId()), 1, 8);
 
-        Image qrImage = QrUtil.makeQr(ticket.getReference(), 180);
+        Label timezoneNote = new Label("All times are East Africa Time (GMT+3)");
+
+        VBox leftPart = new VBox(14, passHeader, details, timezoneNote);
+        HBox.setHgrow(leftPart, Priority.ALWAYS);
+
+        Region dashedDivider = new Region();
+        dashedDivider.setPrefWidth(2);
+        dashedDivider.setMinWidth(2);
+        dashedDivider.setMaxHeight(Double.MAX_VALUE);
+        dashedDivider.setStyle("-fx-border-color: #64748b; -fx-border-width: 0 2 0 0; -fx-border-style: dashed;");
+
+        Label seatLabel = new Label("SEAT " + ticket.getSeatNumber());
+        seatLabel.setStyle("-fx-font-size: 28px; -fx-font-weight: bold; -fx-text-fill: #1d4ed8;");
+
+        Image qrImage = QrUtil.makeQr(ticket.getReference(), 170);
         ImageView qrView = new ImageView(qrImage);
-        qrView.setFitWidth(180);
-        qrView.setFitHeight(180);
+        qrView.setFitWidth(170);
+        qrView.setFitHeight(170);
         qrView.setPreserveRatio(true);
 
-        VBox qrBox = new VBox(8, qrView, new Label("Scan at boarding"));
-        qrBox.setAlignment(Pos.CENTER);
+        Label refLabel = new Label(ticket.getReference());
+        refLabel.getStyleClass().add("subtitle-label");
 
-        HBox body = new HBox(28, details, qrBox);
-        body.setAlignment(Pos.CENTER_LEFT);
+        Label ticketStatusLabel = new Label("Status: " + ticket.getStatus());
+        ticketStatusLabel.getStyleClass().add(ticket.isBoarded() ? "subtitle-label" : "success-label");
 
-        boardingPassCard.getChildren().addAll(passHeader, refLabel, body);
+        VBox rightStub = new VBox(10, seatLabel, qrView, refLabel, ticketStatusLabel);
+        rightStub.setAlignment(Pos.CENTER);
+        rightStub.setMinWidth(220);
+
+        HBox cardBody = new HBox(24, leftPart, dashedDivider, rightStub);
+        cardBody.setAlignment(Pos.CENTER_LEFT);
+
+        boardingPassCard.getChildren().add(cardBody);
         boardingPassCard.getStyleClass().add("card");
         boardingPassCard.setPadding(new Insets(24));
-        boardingPassCard.setMaxWidth(760);
+        boardingPassCard.setMaxWidth(820);
 
         Button saveImageButton = new Button("Save as image");
         saveImageButton.setOnAction(e -> handleSaveImage());
@@ -114,11 +128,16 @@ public class TicketView extends BorderPane {
         backButton.getStyleClass().add("secondary-button");
         backButton.setOnAction(e -> app.showWelcome());
 
+        Label reminderLabel = new Label(
+                "Save this ticket as an image. You can find it again with your name, phone number and travel date.");
+        reminderLabel.setWrapText(true);
+
         HBox actions = new HBox(14, saveImageButton, backButton, statusLabel);
         actions.setAlignment(Pos.CENTER_LEFT);
 
-        VBox wrapper = new VBox(16, boardingPassCard, actions);
+        VBox wrapper = new VBox(14, boardingPassCard, reminderLabel, actions);
         wrapper.setAlignment(Pos.CENTER);
+        wrapper.setMaxWidth(820);
         setCenter(wrapper);
     }
 

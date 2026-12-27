@@ -2,6 +2,7 @@ package busticket.ui;
 
 import busticket.model.Bus;
 import busticket.model.Trip;
+import busticket.util.TimeFormat;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
@@ -16,16 +17,13 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
 import java.time.LocalDate;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Locale;
 
 // Passenger search screen displaying matching available scheduled trips as cards.
 public class SearchView extends BorderPane {
-    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
-
     private App app;
     private TextField fromField;
     private TextField toField;
@@ -84,9 +82,12 @@ public class SearchView extends BorderPane {
                 new Label("Date:"), datePicker,
                 searchButton, clearButton);
         searchBar.setAlignment(Pos.CENTER_LEFT);
-        searchBar.setPadding(new Insets(12, 0, 12, 0));
+        searchBar.setPadding(new Insets(12, 0, 6, 0));
 
-        VBox header = new VBox(8, topBar, searchBar);
+        Label timezoneLabel = new Label("All times are East Africa Time (GMT+3)");
+
+        VBox header = new VBox(6, topBar, searchBar, timezoneLabel);
+        header.setPadding(new Insets(0, 0, 8, 0));
         setTop(header);
 
         resultsBox.setPadding(new Insets(4));
@@ -98,34 +99,16 @@ public class SearchView extends BorderPane {
     private void performSearch() {
         resultsBox.getChildren().clear();
 
-        String fromQuery = fromField.getText().trim().toLowerCase();
-        String toQuery = toField.getText().trim().toLowerCase();
+        String fromQuery = Trip.cleanText(fromField.getText());
+        String toQuery = Trip.cleanText(toField.getText());
         LocalDate selectedDate = datePicker.getValue();
-        LocalDate today = LocalDate.now();
-        LocalTime now = LocalTime.now();
+        LocalDateTime nowEat = TimeFormat.nowEat();
 
         ArrayList<Trip> matches = new ArrayList<>();
         for (Trip trip : app.getTrips().values()) {
-            if (!"SCHEDULED".equals(trip.getStatus()) || trip.isFull()) {
-                continue;
+            if (trip.matchesSearch(fromQuery, toQuery, selectedDate, nowEat)) {
+                matches.add(trip);
             }
-            // Exclude past dates and today's trips that already departed.
-            if (trip.getDate().isBefore(today)) {
-                continue;
-            }
-            if (trip.getDate().isEqual(today) && trip.getDeparture().isBefore(now)) {
-                continue;
-            }
-            if (selectedDate != null && !trip.getDate().isEqual(selectedDate)) {
-                continue;
-            }
-            if (!fromQuery.isEmpty() && !trip.getOrigin().toLowerCase().contains(fromQuery)) {
-                continue;
-            }
-            if (!toQuery.isEmpty() && !trip.getDestination().toLowerCase().contains(toQuery)) {
-                continue;
-            }
-            matches.add(trip);
         }
 
         matches.sort(Comparator.comparing(Trip::getDate).thenComparing(Trip::getDeparture));
@@ -149,9 +132,9 @@ public class SearchView extends BorderPane {
         Label routeLabel = new Label(trip.getOrigin() + " -> " + trip.getDestination());
         routeLabel.getStyleClass().add("subtitle-label");
 
-        Label timeLabel = new Label("Date: " + trip.getDate()
-                + "   |   Departure: " + trip.getDeparture().format(TIME_FMT)
-                + "   |   Expected arrival: " + trip.getExpectedArrival().format(TIME_FMT));
+        Label timeLabel = new Label("Date: " + TimeFormat.date(trip.getDate())
+                + "   |   Departure: " + TimeFormat.time(trip.getDeparture())
+                + "   |   Expected arrival: " + TimeFormat.arrival(trip.getExpectedArrival(), trip.isArrivesNextDay()));
 
         Label busLabel = new Label("Bus Plate: " + plate
                 + "   |   Fare: " + String.format(Locale.US, "%.2f", trip.getFare())

@@ -7,15 +7,17 @@ import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.layout.VBox;
 
-// Landing screen for passengers with booking entry and staff login link.
+// Landing screen for passengers with booking, ticket lookup, and staff login link.
 public class WelcomeView extends VBox {
     private App app;
     private Button bookButton;
+    private Button myTicketButton;
     private Hyperlink staffLoginLink;
 
     public WelcomeView(App app) {
         this.app = app;
         this.bookButton = new Button("Book a ticket");
+        this.myTicketButton = new Button("My ticket");
         this.staffLoginLink = new Hyperlink("Staff login");
         buildUI();
     }
@@ -36,10 +38,14 @@ public class WelcomeView extends VBox {
         bookButton.setStyle("-fx-font-size: 19px;");
         bookButton.setOnAction(e -> app.showSearch());
 
+        myTicketButton.setPrefWidth(260);
+        myTicketButton.getStyleClass().add("secondary-button");
+        myTicketButton.setOnAction(e -> app.showFindTicket());
+
         staffLoginLink.setStyle("-fx-font-size: 14px;");
         staffLoginLink.setOnAction(e -> app.showLogin());
 
-        VBox card = new VBox(20, titleLabel, subtitleLabel, bookButton, staffLoginLink);
+        VBox card = new VBox(16, titleLabel, subtitleLabel, bookButton, myTicketButton, staffLoginLink);
         card.getStyleClass().add("card");
         card.setMaxWidth(560);
         card.setAlignment(Pos.CENTER);
@@ -54,6 +60,10 @@ public class WelcomeView extends VBox {
 
     public Button getBookButton() {
         return bookButton;
+    }
+
+    public Button getMyTicketButton() {
+        return myTicketButton;
     }
 
     public Hyperlink getStaffLoginLink() {

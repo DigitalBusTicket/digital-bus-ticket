@@ -9,9 +9,12 @@ import busticket.model.Trip;
 import busticket.model.User;
 import busticket.payment.TelebirrPayment;
 import busticket.util.FileManager;
+import busticket.util.TimeFormat;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
@@ -21,25 +24,27 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
-import java.time.format.DateTimeFormatter;
 import java.util.Locale;
+import java.util.Optional;
 
 // Passenger booking screen for entering traveler info and paying the driver via Telebirr.
 public class BookingView extends BorderPane {
-    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
-
     private App app;
     private Trip trip;
     private TextField nameField;
     private TextField phoneField;
+    private Button payButton;
     private Label statusLabel;
+    private boolean payingInProgress;
 
     public BookingView(App app, Trip trip) {
         this.app = app;
         this.trip = trip;
         this.nameField = new TextField();
         this.phoneField = new TextField();
+        this.payButton = new Button("Pay");
         this.statusLabel = new Label();
+        this.payingInProgress = false;
         buildUI();
     }
 
@@ -69,9 +74,9 @@ public class BookingView extends BorderPane {
 
         Label summaryTitle = new Label(trip.getOrigin() + " -> " + trip.getDestination());
         summaryTitle.getStyleClass().add("subtitle-label");
-        Label summaryDetails = new Label("Date: " + trip.getDate()
-                + "   |   Departure: " + trip.getDeparture().format(TIME_FMT)
-                + "   |   Expected arrival: " + trip.getExpectedArrival().format(TIME_FMT)
+        Label summaryDetails = new Label("Date: " + TimeFormat.date(trip.getDate())
+                + "   |   Departure: " + TimeFormat.time(trip.getDeparture())
+                + "   |   Expected arrival: " + TimeFormat.arrival(trip.getExpectedArrival(), trip.isArrivesNextDay())
                 + "\nBus Plate: " + plate
                 + "   |   Free seats: " + trip.getFreeSeats() + " / " + trip.getCapacity());
         summaryDetails.setWrapText(true);
@@ -102,10 +107,10 @@ public class BookingView extends BorderPane {
                 + ", Telebirr number " + maskPhone(telebirrNumber));
         payingLabel.getStyleClass().add("subtitle-label");
 
-        Button payButton = new Button("Pay");
         payButton.setOnAction(e -> handlePay(telebirrNumber));
 
         statusLabel.getStyleClass().add("error-label");
+        statusLabel.setWrapText(true);
 
         VBox formCard = new VBox(16, form, payingLabel, payButton, statusLabel);
         formCard.getStyleClass().add("card");
@@ -117,20 +122,58 @@ public class BookingView extends BorderPane {
     }
 
     private void handlePay(String receiverTelebirr) {
-        String name = nameField.getText().trim();
-        String phone = phoneField.getText().trim();
-
-        if (name.contains(",") || phone.contains(",")) {
-            statusLabel.setText("Error: Fields cannot contain commas.");
+        if (payingInProgress) {
             return;
         }
+        payingInProgress = true;
+        payButton.setDisable(true);
+        boolean navigated = false;
 
         try {
+            if (!"SCHEDULED".equals(trip.getStatus()) || trip.hasDeparted(TimeFormat.nowEat())) {
+                statusLabel.setText("Error: Booking is closed because this trip has already departed.");
+                return;
+            }
+
+            String name = Trip.cleanText(nameField.getText());
+            String phone = Trip.cleanText(phoneField.getText());
+
+            if (name.isEmpty()) {
+                statusLabel.setText("Error: Passenger name is required");
+                return;
+            }
+            if (!phone.matches("(09|07)\\d{8}")) {
+                statusLabel.setText("Error: Payment failed");
+                return;
+            }
+            if (name.contains(",") || phone.contains(",")) {
+                statusLabel.setText("Error: Fields cannot contain commas.");
+                return;
+            }
+
+            Ticket existing = trip.findTicketByPhone(phone);
+            if (existing != null) {
+                Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
+                confirm.setTitle("Duplicate Phone Number");
+                confirm.setHeaderText("This phone number already has a ticket on this trip (seat "
+                        + existing.getSeatNumber() + "). Buy another?");
+                Optional<ButtonType> result = confirm.showAndWait();
+                if (result.isEmpty() || result.get() != ButtonType.OK) {
+                    return;
+                }
+            }
+
             Ticket ticket = trip.sell(name, phone, new TelebirrPayment(), receiverTelebirr);
             FileManager.saveTickets(app.getTrips());
+            navigated = true;
             app.showTicket(ticket, trip);
         } catch (BusFullException | InvalidInputException ex) {
             statusLabel.setText("Error: " + ex.getMessage());
+        } finally {
+            if (!navigated) {
+                payingInProgress = false;
+                payButton.setDisable(false);
+            }
         }
     }
 

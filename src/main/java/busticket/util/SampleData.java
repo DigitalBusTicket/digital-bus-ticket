@@ -85,11 +85,11 @@ public class SampleData {
         users.put(admin.getUsername(), admin);
 
         String[][] driverDefs = {
-                { "driver1", "driver1", "Kebede Alemu", "0900000001", "0900000011", "B101", "AA-10101", "45" },
-                { "driver2", "driver2", "Tesfaye Bekele", "0900000002", "0900000012", "B102", "AA-10102", "50" },
-                { "driver3", "driver3", "Abdi Mohammed", "0900000003", "0900000013", "B103", "AA-10103", "40" },
-                { "driver4", "driver4", "Dawit Haile", "0900000004", "0900000014", "B104", "AA-10104", "45" },
-                { "driver5", "driver5", "Mulugeta Tadesse", "0900000005", "0900000015", "B105", "AA-10105", "30" }
+                { "driver1", "dri1", "Kebede Alemu", "0900000001", "0900000011", "B101", "AA-10101", "45" },
+                { "driver2", "dri2", "Tesfaye Bekele", "0900000002", "0900000012", "B102", "AA-10102", "50" },
+                { "driver3", "dri3", "Abdi Mohammed", "0900000003", "0900000013", "B103", "AA-10103", "40" },
+                { "driver4", "dri4", "Dawit Haile", "0900000004", "0900000014", "B104", "AA-10104", "45" },
+                { "driver5", "dri5", "Mulugeta Tadesse", "0900000005", "0900000015", "B105", "AA-10105", "30" }
         };
 
         for (String[] def : driverDefs) {

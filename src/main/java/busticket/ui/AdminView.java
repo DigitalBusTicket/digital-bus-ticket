@@ -10,10 +10,12 @@ import busticket.model.User;
 import busticket.util.FileManager;
 import busticket.util.PasswordUtil;
 import busticket.util.ReportGenerator;
+import busticket.util.TimeFormat;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.DatePicker;
 import javafx.scene.control.Label;
@@ -21,6 +23,7 @@ import javafx.scene.control.PasswordField;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
@@ -30,18 +33,14 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
+import java.io.File;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.Locale;
-import java.util.Map;
 
-// Administrator dashboard for registering buses/drivers, scheduling trips, and exporting sales.
+// Administrator dashboard for registering buses/drivers, scheduling/cancelling trips, and exporting sales.
 public class AdminView extends BorderPane {
-    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
-
     private App app;
     private Administrator admin;
 
@@ -50,7 +49,7 @@ public class AdminView extends BorderPane {
     private ComboBox<String> tripBusCombo;
     private TableView<Trip> tripTable;
     private Label tripStatusLabel;
-    private TableView<Trip> salesTable;
+    private TableView<ReportGenerator.SalesRow> salesTable;
     private Label salesStatusLabel;
 
     public AdminView(App app, Administrator admin) {
@@ -173,13 +172,13 @@ public class AdminView extends BorderPane {
                                       String rawDriverName, String rawPhone, String rawTelebirr,
                                       String rawUsername, String rawPassword)
             throws DuplicateException, InvalidInputException {
-        String code = trim(rawCode).toUpperCase();
-        String plate = trim(rawPlate);
-        String capacityText = trim(rawCapacity);
-        String driverName = trim(rawDriverName);
-        String phone = trim(rawPhone);
-        String telebirr = trim(rawTelebirr);
-        String username = trim(rawUsername);
+        String code = Trip.cleanText(rawCode).toUpperCase(Locale.ENGLISH);
+        String plate = Trip.cleanText(rawPlate);
+        String capacityText = Trip.cleanText(rawCapacity);
+        String driverName = Trip.cleanText(rawDriverName);
+        String phone = Trip.cleanText(rawPhone);
+        String telebirr = Trip.cleanText(rawTelebirr);
+        String username = Trip.cleanText(rawUsername);
         String password = (rawPassword == null) ? "" : rawPassword;
 
         if (code.isEmpty() || plate.isEmpty() || capacityText.isEmpty() || driverName.isEmpty()
@@ -249,16 +248,52 @@ public class AdminView extends BorderPane {
         busTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
     }
 
+    private ComboBox<Integer> createHourCombo(String prompt) {
+        ComboBox<Integer> combo = new ComboBox<>();
+        for (int h = 1; h <= 12; h++) {
+            combo.getItems().add(h);
+        }
+        combo.setPromptText(prompt);
+        return combo;
+    }
+
+    private ComboBox<String> createMinuteCombo() {
+        ComboBox<String> combo = new ComboBox<>();
+        for (int m = 0; m < 60; m += 5) {
+            combo.getItems().add(String.format("%02d", m));
+        }
+        combo.setPromptText("Min");
+        return combo;
+    }
+
+    private ComboBox<String> createAmPmCombo() {
+        ComboBox<String> combo = new ComboBox<>();
+        combo.getItems().addAll("AM", "PM");
+        combo.setPromptText("AM/PM");
+        return combo;
+    }
+
     private VBox createTripTab() {
-        TextField originField = new TextField();
-        originField.setPromptText("Origin city");
+        // Station admin operates out of Addis Ababa, so Origin is fixed and read-only.
+        TextField originField = new TextField("Addis Ababa");
+        originField.setDisable(true);
         TextField destinationField = new TextField();
         destinationField.setPromptText("Destination city");
-        DatePicker datePicker = new DatePicker(LocalDate.now().plusDays(1));
-        TextField departureField = new TextField();
-        departureField.setPromptText("HH:mm (e.g. 08:00)");
-        TextField arrivalField = new TextField();
-        arrivalField.setPromptText("HH:mm (e.g. 11:30)");
+        DatePicker datePicker = new DatePicker(TimeFormat.nowEat().toLocalDate().plusDays(1));
+
+        ComboBox<Integer> depHourCombo = createHourCombo("Choose departure time");
+        ComboBox<String> depMinCombo = createMinuteCombo();
+        ComboBox<String> depAmPmCombo = createAmPmCombo();
+        HBox departureBox = new HBox(6, depHourCombo, depMinCombo, depAmPmCombo);
+        departureBox.setAlignment(Pos.CENTER_LEFT);
+
+        ComboBox<Integer> arrHourCombo = createHourCombo("Choose arrival time");
+        ComboBox<String> arrMinCombo = createMinuteCombo();
+        ComboBox<String> arrAmPmCombo = createAmPmCombo();
+        HBox arrivalBox = new HBox(6, arrHourCombo, arrMinCombo, arrAmPmCombo);
+        arrivalBox.setAlignment(Pos.CENTER_LEFT);
+
+        CheckBox nextDayCheck = new CheckBox("Arrives next day");
         TextField fareField = new TextField();
         fareField.setPromptText("e.g. 300");
 
@@ -273,12 +308,13 @@ public class AdminView extends BorderPane {
         form.add(originField, 1, 1);
         form.add(new Label("Destination:"), 2, 1);
         form.add(destinationField, 3, 1);
-        form.add(new Label("Departure:"), 0, 2);
-        form.add(departureField, 1, 2);
+        form.add(new Label("Departure (GMT+3):"), 0, 2);
+        form.add(departureBox, 1, 2);
         form.add(new Label("Expected Arrival:"), 2, 2);
-        form.add(arrivalField, 3, 2);
+        form.add(arrivalBox, 3, 2);
         form.add(new Label("Fare:"), 0, 3);
         form.add(fareField, 1, 3);
+        form.add(nextDayCheck, 3, 3);
 
         Button scheduleButton = new Button("Schedule Trip");
         scheduleButton.setOnAction(e -> {
@@ -288,13 +324,22 @@ public class AdminView extends BorderPane {
                         originField.getText(),
                         destinationField.getText(),
                         datePicker.getValue(),
-                        departureField.getText(),
-                        arrivalField.getText(),
+                        depHourCombo.getValue(),
+                        depMinCombo.getValue(),
+                        depAmPmCombo.getValue(),
+                        arrHourCombo.getValue(),
+                        arrMinCombo.getValue(),
+                        arrAmPmCombo.getValue(),
+                        nextDayCheck.isSelected(),
                         fareField.getText());
-                originField.clear();
                 destinationField.clear();
-                departureField.clear();
-                arrivalField.clear();
+                depHourCombo.setValue(null);
+                depMinCombo.setValue(null);
+                depAmPmCombo.setValue(null);
+                arrHourCombo.setValue(null);
+                arrMinCombo.setValue(null);
+                arrAmPmCombo.setValue(null);
+                nextDayCheck.setSelected(false);
                 fareField.clear();
                 setStatus(tripStatusLabel, "Success: Trip scheduled.", false);
                 refreshAll();
@@ -303,25 +348,54 @@ public class AdminView extends BorderPane {
             }
         });
 
+        Button cancelButton = new Button("Cancel trip");
+        cancelButton.getStyleClass().add("secondary-button");
+        cancelButton.setOnAction(e -> handleCancelTrip());
+
+        HBox actionRow = new HBox(12, scheduleButton, cancelButton, tripStatusLabel);
+        actionRow.setAlignment(Pos.CENTER_LEFT);
+
         setupTripTable();
-        VBox box = new VBox(12, form, scheduleButton, tripStatusLabel, tripTable);
+        VBox box = new VBox(12, form, actionRow, tripTable);
         box.setPadding(new Insets(12));
         VBox.setVgrow(tripTable, Priority.ALWAYS);
         return box;
     }
 
+    private void handleCancelTrip() {
+        Trip selected = tripTable.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            setStatus(tripStatusLabel, "Error: Please select a trip to cancel.", true);
+            return;
+        }
+        try {
+            selected.cancel();
+            FileManager.saveTrips(app.getTrips());
+            setStatus(tripStatusLabel, "Success: Trip cancelled.", false);
+            refreshAll();
+        } catch (InvalidInputException ex) {
+            setStatus(tripStatusLabel, "Error: " + ex.getMessage(), true);
+        }
+    }
+
     private void scheduleTrip(String busCode, String rawOrigin, String rawDestination, LocalDate date,
-                              String rawDeparture, String rawArrival, String rawFare)
+                              Integer depHour, String depMin, String depAmPm,
+                              Integer arrHour, String arrMin, String arrAmPm,
+                              boolean arrivesNextDay, String rawFare)
             throws InvalidInputException, DuplicateException {
-        String origin = trim(rawOrigin);
-        String destination = trim(rawDestination);
-        String depText = trim(rawDeparture);
-        String arrText = trim(rawArrival);
-        String fareText = trim(rawFare);
+        String origin = Trip.cleanCity(rawOrigin);
+        String destination = Trip.cleanCity(rawDestination);
+        String fareText = Trip.cleanText(rawFare);
 
         if (busCode == null || busCode.isEmpty() || date == null || origin.isEmpty()
-                || destination.isEmpty() || depText.isEmpty() || arrText.isEmpty() || fareText.isEmpty()) {
+                || destination.isEmpty() || fareText.isEmpty()) {
             throw new InvalidInputException("All trip fields are required.");
+        }
+        if (depHour == null || depMin == null || depAmPm == null) {
+            throw new InvalidInputException("Please choose departure time.");
+        }
+        if (arrHour == null || arrMin == null || arrAmPm == null) {
+            throw new InvalidInputException("Please choose arrival time.");
         }
         if (hasComma(origin, destination)) {
             throw new InvalidInputException("Fields cannot contain commas.");
@@ -332,17 +406,9 @@ public class AdminView extends BorderPane {
             throw new InvalidInputException("Selected bus was not found.");
         }
 
-        LocalTime departure;
-        LocalTime arrival;
-        try {
-            departure = LocalTime.parse(depText, TIME_FMT);
-            arrival = LocalTime.parse(arrText, TIME_FMT);
-        } catch (DateTimeParseException ex) {
-            throw new InvalidInputException("Times must be formatted as HH:mm (e.g. 08:30).");
-        }
-        if (!arrival.isAfter(departure)) {
-            throw new InvalidInputException("Expected arrival must be after departure time.");
-        }
+        LocalTime departure = TimeFormat.toTime24(depHour, Integer.parseInt(depMin), "PM".equals(depAmPm));
+        LocalTime arrival = TimeFormat.toTime24(arrHour, Integer.parseInt(arrMin), "PM".equals(arrAmPm));
+        Trip.validateSchedule(departure, arrival, arrivesNextDay);
 
         double fare;
         try {
@@ -354,18 +420,12 @@ public class AdminView extends BorderPane {
             throw new InvalidInputException("Fare must be greater than 0.");
         }
 
-        // Prevent overlapping trips on the same bus and date.
-        for (Trip existing : app.getTrips().values()) {
-            if (existing.getBusCode().equals(busCode) && existing.getDate().equals(date)) {
-                boolean overlaps = departure.isBefore(existing.getExpectedArrival())
-                        && existing.getDeparture().isBefore(arrival);
-                if (overlaps) {
-                    throw new DuplicateException("Trip overlaps with an existing trip for bus " + busCode);
-                }
-            }
+        if (Trip.hasOverlap(app.getTrips().values(), busCode, date, departure, arrival, arrivesNextDay)) {
+            throw new DuplicateException("Trip overlaps with an existing trip for bus " + busCode);
         }
 
-        Trip trip = new Trip(busCode, origin, destination, date, departure, arrival, fare, bus.getCapacity());
+        Trip trip = new Trip(busCode, origin, destination, date, departure, arrival,
+                arrivesNextDay, fare, bus.getCapacity());
         if (app.getTrips().containsKey(trip.getId())) {
             throw new DuplicateException("Trip " + trip.getId() + " already exists.");
         }
@@ -375,7 +435,7 @@ public class AdminView extends BorderPane {
 
     private void setupTripTable() {
         TableColumn<Trip, String> dateCol = new TableColumn<>("Date");
-        dateCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getDate().toString()));
+        dateCol.setCellValueFactory(cell -> new SimpleStringProperty(TimeFormat.date(cell.getValue().getDate())));
 
         TableColumn<Trip, String> routeCol = new TableColumn<>("Route");
         routeCol.setCellValueFactory(cell ->
@@ -383,7 +443,11 @@ public class AdminView extends BorderPane {
 
         TableColumn<Trip, String> departsCol = new TableColumn<>("Departs");
         departsCol.setCellValueFactory(cell ->
-                new SimpleStringProperty(cell.getValue().getDeparture().format(TIME_FMT)));
+                new SimpleStringProperty(TimeFormat.time(cell.getValue().getDeparture())));
+
+        TableColumn<Trip, String> arrivalCol = new TableColumn<>("Expected Arrival");
+        arrivalCol.setCellValueFactory(cell -> new SimpleStringProperty(
+                TimeFormat.arrival(cell.getValue().getExpectedArrival(), cell.getValue().isArrivesNextDay())));
 
         TableColumn<Trip, String> busCol = new TableColumn<>("Bus");
         busCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getBusCode()));
@@ -394,7 +458,10 @@ public class AdminView extends BorderPane {
             return new SimpleStringProperty(t.getTickets().size() + " / " + t.getCapacity());
         });
 
-        tripTable.getColumns().setAll(dateCol, routeCol, departsCol, busCol, bookedCol);
+        TableColumn<Trip, String> statusCol = new TableColumn<>("Status");
+        statusCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getStatus()));
+
+        tripTable.getColumns().setAll(dateCol, routeCol, departsCol, arrivalCol, busCol, bookedCol, statusCol);
         tripTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
     }
 
@@ -406,6 +473,7 @@ public class AdminView extends BorderPane {
 
         HBox controls = new HBox(12, exportButton, salesStatusLabel);
         controls.setAlignment(Pos.CENTER_LEFT);
+        salesStatusLabel.setWrapText(true);
 
         VBox box = new VBox(12, salesTable, controls);
         box.setPadding(new Insets(12));
@@ -414,38 +482,44 @@ public class AdminView extends BorderPane {
     }
 
     private void setupSalesTable() {
-        TableColumn<Trip, String> tripCol = new TableColumn<>("Trip");
-        tripCol.setCellValueFactory(cell -> {
-            Trip t = cell.getValue();
-            return new SimpleStringProperty(t.getId() + " (" + t.getOrigin() + " - " + t.getDestination() + ")");
-        });
+        TableColumn<ReportGenerator.SalesRow, String> tripCol = new TableColumn<>("Trip");
+        tripCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getLabel()));
 
-        TableColumn<Trip, String> bookedCol = new TableColumn<>("Booked");
+        TableColumn<ReportGenerator.SalesRow, String> bookedCol = new TableColumn<>("Booked");
         bookedCol.setCellValueFactory(cell ->
-                new SimpleStringProperty(String.valueOf(cell.getValue().getTickets().size())));
+                new SimpleStringProperty(String.valueOf(cell.getValue().getBooked())));
 
-        TableColumn<Trip, String> boardedCol = new TableColumn<>("Boarded");
+        TableColumn<ReportGenerator.SalesRow, String> boardedCol = new TableColumn<>("Boarded");
         boardedCol.setCellValueFactory(cell ->
-                new SimpleStringProperty(String.valueOf(cell.getValue().getBoardedCount())));
+                new SimpleStringProperty(String.valueOf(cell.getValue().getBoarded())));
 
-        TableColumn<Trip, String> revenueCol = new TableColumn<>("Revenue");
-        revenueCol.setCellValueFactory(cell -> {
-            ReportGenerator generator = new ReportGenerator(app.getTrips());
-            Map<String, Double> revenueMap = generator.revenuePerTrip();
-            double rev = revenueMap.getOrDefault(cell.getValue().getId(), 0.0);
-            return new SimpleStringProperty(String.format(Locale.US, "%.2f", rev));
-        });
+        TableColumn<ReportGenerator.SalesRow, String> revenueCol = new TableColumn<>("Revenue");
+        revenueCol.setCellValueFactory(cell ->
+                new SimpleStringProperty(String.format(Locale.US, "%.2f", cell.getValue().getRevenue())));
 
         salesTable.getColumns().setAll(tripCol, bookedCol, boardedCol, revenueCol);
         salesTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
+        salesTable.setRowFactory(tv -> new TableRow<>() {
+            @Override
+            protected void updateItem(ReportGenerator.SalesRow item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null || !item.isTotal()) {
+                    setStyle("");
+                } else {
+                    setStyle("-fx-font-weight: bold; -fx-background-color: #e2e8f0;");
+                }
+            }
+        });
     }
 
     private void handleExportReport() {
-        String fileName = "report_" + LocalDate.now() + ".csv";
+        String fileName = "report_" + TimeFormat.nowEat().toLocalDate() + ".csv";
         ReportGenerator generator = new ReportGenerator(app.getTrips());
         try {
             generator.exportToCSV(fileName);
-            setStatus(salesStatusLabel, "Success: Report exported to reports/" + fileName, false);
+            String folderPath = new File("reports").getAbsolutePath();
+            setStatus(salesStatusLabel,
+                    "Success: Saved " + fileName + " in folder " + folderPath, false);
         } catch (IOException ex) {
             setStatus(salesStatusLabel, "Error: Failed to export report (" + ex.getMessage() + ")", true);
         }
@@ -455,7 +529,7 @@ public class AdminView extends BorderPane {
         busTable.getItems().setAll(app.getBuses().values());
         tripBusCombo.getItems().setAll(app.getBuses().keySet());
         tripTable.getItems().setAll(app.getTrips().values());
-        salesTable.getItems().setAll(app.getTrips().values());
+        salesTable.getItems().setAll(new ReportGenerator(app.getTrips()).buildSalesRows());
         busTable.refresh();
         tripTable.refresh();
         salesTable.refresh();
@@ -480,10 +554,6 @@ public class AdminView extends BorderPane {
         return false;
     }
 
-    private String trim(String text) {
-        return (text == null) ? "" : text.trim();
-    }
-
     public App getApp() {
         return app;
     }
@@ -500,7 +570,7 @@ public class AdminView extends BorderPane {
         return tripTable;
     }
 
-    public TableView<Trip> getSalesTable() {
+    public TableView<ReportGenerator.SalesRow> getSalesTable() {
         return salesTable;
     }
 }

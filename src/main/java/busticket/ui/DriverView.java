@@ -6,6 +6,7 @@ import busticket.model.Driver;
 import busticket.model.Ticket;
 import busticket.model.Trip;
 import busticket.util.FileManager;
+import busticket.util.TimeFormat;
 import javafx.application.Platform;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.geometry.Insets;
@@ -23,15 +24,12 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Optional;
 
 // Driver boarding screen for scanning QR ticket references and finishing trips.
 public class DriverView extends BorderPane {
-    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
-
     private App app;
     private Driver driver;
     private Trip selectedTrip;
@@ -81,7 +79,8 @@ public class DriverView extends BorderPane {
         setTop(topBar);
 
         setupTripTable();
-        tripTable.setPrefHeight(170);
+        tripTable.setPrefHeight(225);
+        tripTable.setMinHeight(200);
         tripTable.getSelectionModel().selectedItemProperty().addListener((obs, oldTrip, newTrip) -> {
             if (newTrip != null) {
                 openTrip(newTrip);
@@ -97,7 +96,7 @@ public class DriverView extends BorderPane {
 
     private void setupTripTable() {
         TableColumn<Trip, String> dateCol = new TableColumn<>("Date");
-        dateCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getDate().toString()));
+        dateCol.setCellValueFactory(cell -> new SimpleStringProperty(TimeFormat.date(cell.getValue().getDate())));
 
         TableColumn<Trip, String> routeCol = new TableColumn<>("Route");
         routeCol.setCellValueFactory(cell ->
@@ -105,7 +104,7 @@ public class DriverView extends BorderPane {
 
         TableColumn<Trip, String> departsCol = new TableColumn<>("Departs");
         departsCol.setCellValueFactory(cell ->
-                new SimpleStringProperty(cell.getValue().getDeparture().format(TIME_FMT)));
+                new SimpleStringProperty(TimeFormat.time(cell.getValue().getDeparture())));
 
         TableColumn<Trip, String> bookedCol = new TableColumn<>("Booked / Capacity");
         bookedCol.setCellValueFactory(cell -> {
@@ -113,7 +112,10 @@ public class DriverView extends BorderPane {
             return new SimpleStringProperty(t.getTickets().size() + " / " + t.getCapacity());
         });
 
-        tripTable.getColumns().setAll(dateCol, routeCol, departsCol, bookedCol);
+        TableColumn<Trip, String> statusCol = new TableColumn<>("Status");
+        statusCol.setCellValueFactory(cell -> new SimpleStringProperty(cell.getValue().getStatus()));
+
+        tripTable.getColumns().setAll(dateCol, routeCol, departsCol, bookedCol, statusCol);
         tripTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
         tripTable.setPlaceholder(new Label("No trips scheduled for bus " + driver.getBusCode()));
     }
@@ -165,11 +167,18 @@ public class DriverView extends BorderPane {
     private void refreshTrips() {
         ArrayList<Trip> driverTrips = new ArrayList<>();
         for (Trip trip : app.getTrips().values()) {
+            if ("CANCELLED".equals(trip.getStatus())) {
+                continue;
+            }
             if (trip.getBusCode().equals(driver.getBusCode())) {
                 driverTrips.add(trip);
             }
         }
-        driverTrips.sort(Comparator.comparing(Trip::getDate).thenComparing(Trip::getDeparture));
+        // Keep SCHEDULED trips first and FINISHED trips at the bottom.
+        driverTrips.sort(Comparator
+                .comparing((Trip t) -> "FINISHED".equals(t.getStatus()) ? 1 : 0)
+                .thenComparing(Trip::getDate)
+                .thenComparing(Trip::getDeparture));
         tripTable.getItems().setAll(driverTrips);
 
         if (!driverTrips.isEmpty() && selectedTrip == null) {
@@ -180,9 +189,15 @@ public class DriverView extends BorderPane {
     private void openTrip(Trip trip) {
         this.selectedTrip = trip;
         boardingBox.setVisible(true);
-        resetBanner("Ready to scan ticket.");
+        if ("FINISHED".equals(trip.getStatus())) {
+            resetBanner("This trip is finished");
+        } else {
+            resetBanner("Ready to scan ticket.");
+        }
         refreshBoardingDetails();
-        Platform.runLater(() -> refField.requestFocus());
+        if (!"FINISHED".equals(trip.getStatus())) {
+            Platform.runLater(() -> refField.requestFocus());
+        }
     }
 
     private void refreshBoardingDetails() {
@@ -195,8 +210,9 @@ public class DriverView extends BorderPane {
         int boarded = selectedTrip.getBoardedCount();
 
         boardingHeaderLabel.setText(selectedTrip.getOrigin() + " -> " + selectedTrip.getDestination()
-                + "   |   " + selectedTrip.getDate()
-                + " " + selectedTrip.getDeparture().format(TIME_FMT)
+                + "   |   " + TimeFormat.date(selectedTrip.getDate())
+                + " " + TimeFormat.time(selectedTrip.getDeparture())
+                + "   |   Arrival: " + TimeFormat.arrival(selectedTrip.getExpectedArrival(), selectedTrip.isArrivesNextDay())
                 + "   |   Plate: " + plate
                 + "   |   Boarded " + boarded + " / " + booked
                 + "   [" + selectedTrip.getStatus() + "]");
@@ -218,7 +234,7 @@ public class DriverView extends BorderPane {
             return;
         }
         if ("FINISHED".equals(selectedTrip.getStatus())) {
-            showBanner("INVALID: This trip is already finished.", false);
+            showBanner("This trip is finished", false);
             return;
         }
 
@@ -228,10 +244,12 @@ public class DriverView extends BorderPane {
             showBanner("VALID: " + ticket.getPassengerName() + ", Seat " + ticket.getSeatNumber(), true);
             refreshBoardingDetails();
         } catch (InvalidTicketException ex) {
-            showBanner("INVALID: " + ex.getMessage(), false);
+            showBanner(ex.getMessage(), false);
         } finally {
             refField.clear();
-            Platform.runLater(() -> refField.requestFocus());
+            if (!"FINISHED".equals(selectedTrip.getStatus())) {
+                Platform.runLater(() -> refField.requestFocus());
+            }
         }
     }
 
@@ -240,9 +258,19 @@ public class DriverView extends BorderPane {
             return;
         }
 
+        int notBoarded = selectedTrip.getTickets().size() - selectedTrip.getBoardedCount();
+        String message;
+        if (notBoarded == 0) {
+            message = "All booked passengers have boarded. Finish the trip?";
+        } else if (notBoarded == 1) {
+            message = "1 passenger has not boarded. Finish the trip anyway?";
+        } else {
+            message = notBoarded + " passengers have not boarded. Finish the trip anyway?";
+        }
+
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
         alert.setTitle("Finish Trip");
-        alert.setHeaderText("Finish trip " + selectedTrip.getOrigin() + " -> " + selectedTrip.getDestination() + "?");
+        alert.setHeaderText(message);
         alert.setContentText("Once finished, no more passengers can board this trip.");
 
         Optional<ButtonType> result = alert.showAndWait();
@@ -250,7 +278,8 @@ public class DriverView extends BorderPane {
             selectedTrip.finish();
             FileManager.saveTrips(app.getTrips());
             FileManager.saveTickets(app.getTrips());
-            showBanner("TRIP FINISHED: " + selectedTrip.getId(), true);
+            resetBanner("This trip is finished");
+            refreshTrips();
             refreshBoardingDetails();
         }
     }

@@ -1,4 +1,5 @@
-id,name,username,password,role,busCode
-U1,Fake Admin,admin,admin123,ADMIN,
-U2,Fake Driver,driver,driver123,DRIVER,B101
-U3,Fake Passenger,passenger,pass123,PASSENGER,
+username,passwordHash,role,name,phone,telebirrNumber,busCode
+admin,240be518fabd2724ddb6f04eeb1da5967448d7e831c08c8fa822809f74c720a9,ADMIN,Fake Admin,0900000001,,
+cala,31476113d8e95fe2c8b90b4556fae0f2de1b208676c2a0802b87b714398ee9eb,DRIVER,cala,0987235467,0987235467,B203
+hunda,03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4,DRIVER,Hundaol Abera,0987654321,0912345678,B111
+driver1,494d022492052a06f8f81949639a1d148c1051fa3d4e4688fbd96efe649cd382,DRIVER,Fake Driver,0900000002,0900000002,B101

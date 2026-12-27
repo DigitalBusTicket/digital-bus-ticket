@@ -61,6 +61,10 @@ public class App extends Application {
         setRoot(new SearchView(this));
     }
 
+    public void showFindTicket() {
+        setRoot(new FindTicketView(this));
+    }
+
     public void showBooking(Trip trip) {
         setRoot(new BookingView(this, trip));
     }

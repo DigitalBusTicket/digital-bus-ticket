@@ -1,5 +1,8 @@
 target/
 *.class
+data/*.csv
+!data/.gitkeep
+data/first_run_credentials.txt
 reports/*
 !reports/.gitkeep
 .DS_Store

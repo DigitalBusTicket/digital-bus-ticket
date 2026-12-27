@@ -116,36 +116,48 @@ public class FileManager {
                 if (line.trim().isEmpty()) {
                     continue;
                 }
-                String[] parts = line.split(",", -1);
-                if (parts.length < 9) {
-                    continue;
-                }
-                try {
-                    String id = parts[0].trim();
-                    String busCode = parts[1].trim().toUpperCase();
-                    Bus bus = (buses == null) ? null : buses.get(busCode);
-                    if (bus == null) {
-                        continue;
-                    }
-                    String origin = parts[2].trim();
-                    String destination = parts[3].trim();
-                    LocalDate date = LocalDate.parse(parts[4].trim(), DATE_FMT);
-                    LocalTime departure = LocalTime.parse(parts[5].trim(), TIME_FMT);
-                    LocalTime arrival = LocalTime.parse(parts[6].trim(), TIME_FMT);
-                    double fare = Double.parseDouble(parts[7].trim());
-                    String status = parts[8].trim().toUpperCase();
-
-                    Trip trip = new Trip(id, busCode, origin, destination, date,
-                            departure, arrival, fare, status, bus.getCapacity());
+                Trip trip = parseTripLine(line, buses);
+                if (trip != null) {
                     trips.put(trip.getId(), trip);
-                } catch (DateTimeParseException | NumberFormatException e) {
-                    System.err.println("Skipping invalid trip row: " + line);
                 }
             }
         } catch (IOException e) {
             System.err.println("Error loading trips: " + e.getMessage());
         }
         return trips;
+    }
+
+    public static Trip parseTripLine(String line, HashMap<String, Bus> buses) {
+        if (line == null || line.trim().isEmpty()) {
+            return null;
+        }
+        String[] parts = line.split(",", -1);
+        if (parts.length < 9) {
+            return null;
+        }
+        try {
+            String id = parts[0].trim();
+            String busCode = parts[1].trim().toUpperCase();
+            Bus bus = (buses == null) ? null : buses.get(busCode);
+            if (bus == null) {
+                return null;
+            }
+            String origin = parts[2].trim();
+            String destination = parts[3].trim();
+            LocalDate date = LocalDate.parse(parts[4].trim(), DATE_FMT);
+            LocalTime departure = LocalTime.parse(parts[5].trim(), TIME_FMT);
+            LocalTime arrival = LocalTime.parse(parts[6].trim(), TIME_FMT);
+            double fare = Double.parseDouble(parts[7].trim());
+            String status = parts[8].trim().toUpperCase();
+            // Old 9-column rows without arrivesNextDay load as false.
+            boolean arrivesNextDay = parts.length >= 10 && Boolean.parseBoolean(parts[9].trim());
+
+            return new Trip(id, busCode, origin, destination, date,
+                    departure, arrival, arrivesNextDay, fare, status, bus.getCapacity());
+        } catch (DateTimeParseException | NumberFormatException e) {
+            System.err.println("Skipping invalid trip row: " + line);
+            return null;
+        }
     }
 
     public static void loadTickets(HashMap<String, Trip> trips) {
@@ -250,7 +262,7 @@ public class FileManager {
         }
         ensureDataDir();
         try (BufferedWriter writer = new BufferedWriter(new FileWriter(TRIPS_FILE))) {
-            writer.write("id,busCode,origin,destination,date,departure,arrival,fare,status");
+            writer.write("id,busCode,origin,destination,date,departure,arrival,fare,status,arrivesNextDay");
             writer.newLine();
             for (Trip trip : trips.values()) {
                 writer.write(trip.getId() + ","
@@ -261,7 +273,8 @@ public class FileManager {
                         + trip.getDeparture().format(TIME_FMT) + ","
                         + trip.getExpectedArrival().format(TIME_FMT) + ","
                         + trip.getFare() + ","
-                        + trip.getStatus());
+                        + trip.getStatus() + ","
+                        + trip.isArrivesNextDay());
                 writer.newLine();
             }
         } catch (IOException e) {
